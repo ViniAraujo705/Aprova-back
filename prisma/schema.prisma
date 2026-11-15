@@ -162,6 +162,36 @@ enum NotificationType {
   mencao_demanda
   // Comentario novo num card em que a pessoa e responsavel/colaboradora.
   comentario_demanda
+  // Publicacao agendada (ScheduledPostTarget) foi ao ar / falhou - ver
+  // SocialPublishProcessor.
+  publicacao_ok
+  publicacao_erro
+}
+
+// Rede de um SocialProfile conectado via Meta (ver MetaConnection).
+enum SocialPlataforma {
+  facebook
+  instagram
+}
+
+// Formato de publicacao de um ScheduledPostTarget. ig_* so vale para
+// SocialProfile instagram, fb_* so para facebook (validado no service).
+enum SocialFormato {
+  ig_reels
+  ig_feed
+  ig_story
+  fb_video
+  fb_reel
+}
+
+enum SocialPostStatus {
+  agendado
+  publicando
+  publicado
+  // Parte dos alvos publicou e parte falhou (so no status agregado do post).
+  parcial
+  erro
+  cancelado
 }
 
 // Conta = agencia. Agrupa os usuarios (owner + editores) e todos os
@@ -215,6 +245,9 @@ model Account {
   quadros             Quadro[]
   clientFields        ClientField[]
   checkDayNotes       CheckDayNote[]
+  metaConnection      MetaConnection?
+  socialProfiles      SocialProfile[]
+  scheduledPosts      ScheduledPost[]
 
   @@index([asaasCustomerId])
   @@map("accounts")
@@ -285,6 +318,8 @@ model User {
   demandaComentarios        DemandaComentario[]
   demandaAtividades         DemandaAtividade[]
   demandaAnexos             DemandaAnexo[]
+  metaConnections           MetaConnection[]
+  scheduledPostsCriados     ScheduledPost[]
 
   @@map("users")
 }
@@ -580,6 +615,8 @@ model Client {
   activities      ClientActivity[]
   files           ClientFile[]
   ratings         Rating[]
+  socialProfiles  SocialProfile[]
+  scheduledPosts  ScheduledPost[]
 
   @@index([accountId])
   @@index([responsavelId])
@@ -763,6 +800,7 @@ model Video {
   labels          VideoLabel[]
   collaborators   VideoCollaborator[]
   responsaveis    VideoResponsavel[]
+  scheduledPosts  ScheduledPost[]
 
   @@index([projectId])
   @@index([videoPaiId])
@@ -792,17 +830,17 @@ enum RecordingEventTipo {
 // gravacao) que o card de Video ja nao cobre. Escopo direto por conta
 // (mesmo padrao de RecordingEvent/CrewMember), nao passa por Project.
 model Demanda {
-  id            String        @id @default(uuid())
-  accountId     String        @map("account_id")
-  titulo        String
-  tipo          DemandaTipo
-  clienteId     String?       @map("cliente_id")
-  responsavelId String?       @map("responsavel_id")
-  prazo         DateTime?
-  etapa         EtapaProducao @default(planejado)
+  id             String        @id @default(uuid())
+  accountId      String        @map("account_id")
+  titulo         String
+  tipo           DemandaTipo
+  clienteId      String?       @map("cliente_id")
+  responsavelId  String?       @map("responsavel_id")
+  prazo          DateTime?
+  etapa          EtapaProducao @default(planejado)
   // Referencia opcional a um Video - nao usado hoje, deixa a porta aberta
   // pra uma demanda "virar" ou apontar pra um video especifico no futuro.
-  videoId       String?       @map("video_id")
+  videoId        String?       @map("video_id")
   // Campos do card estilo Trello: texto livre, posicao manual dentro da
   // coluna (Float para inserir entre dois cards sem renumerar), arquivamento
   // (some do quadro mas nao e apagado) e prazo marcado como cumprido.
@@ -819,13 +857,13 @@ model Demanda {
   // como coluna; num quadro extra a coluna e `colunaId` e `etapa` e ignorada.
   quadroId       String?       @map("quadro_id")
   colunaId       String?       @map("coluna_id")
-  criadoEm      DateTime      @default(now()) @map("criado_em")
-  atualizadoEm  DateTime      @updatedAt @map("atualizado_em")
+  criadoEm       DateTime      @default(now()) @map("criado_em")
+  atualizadoEm   DateTime      @updatedAt @map("atualizado_em")
 
-  account         Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  cliente         Client?               @relation(fields: [clienteId], references: [id], onDelete: SetNull)
-  responsavel     User?                 @relation(fields: [responsavelId], references: [id], onDelete: SetNull)
-  video           Video?                @relation(fields: [videoId], references: [id], onDelete: SetNull)
+  account         Account                @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  cliente         Client?                @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  responsavel     User?                  @relation(fields: [responsavelId], references: [id], onDelete: SetNull)
+  video           Video?                 @relation(fields: [videoId], references: [id], onDelete: SetNull)
   recordingEvents RecordingEvent[]
   labels          DemandaLabel[]
   notifications   Notification[]
@@ -834,8 +872,8 @@ model Demanda {
   comentarios     DemandaComentario[]
   atividades      DemandaAtividade[]
   anexos          DemandaAnexo[]
-  quadro          Quadro?               @relation(fields: [quadroId], references: [id], onDelete: Cascade)
-  coluna          QuadroColuna?         @relation(fields: [colunaId], references: [id], onDelete: SetNull)
+  quadro          Quadro?                @relation(fields: [quadroId], references: [id], onDelete: Cascade)
+  coluna          QuadroColuna?          @relation(fields: [colunaId], references: [id], onDelete: SetNull)
 
   @@index([accountId])
   @@index([quadroId])
@@ -1273,4 +1311,114 @@ model Notification {
   @@index([accountId])
   @@index([videoId])
   @@map("notifications")
+}
+
+// Conexao da agencia com a Meta (Facebook Login, Graph API) - uma por conta.
+// Quem conecta e um usuario do Facebook com acesso as Paginas dos clientes;
+// dela saem os SocialProfile (Paginas + Instagram profissionais ligados a
+// elas). userTokenEnc e o token de usuario long-lived (~60 dias),
+// criptografado com AES-256-GCM (ver src/common/crypto.util.ts). A
+// publicacao em si usa os page tokens de cada SocialProfile, que nao
+// expiram - o token de usuario so e preciso pra re-sincronizar perfis.
+model MetaConnection {
+  id                String    @id @default(uuid())
+  accountId         String    @unique @map("account_id")
+  fbUserId          String    @map("fb_user_id")
+  fbUserName        String?   @map("fb_user_name")
+  userTokenEnc      String    @map("user_token_enc")
+  userTokenExpiraEm DateTime? @map("user_token_expira_em")
+  conectadoPorId    String?   @map("conectado_por_id")
+  criadoEm          DateTime  @default(now()) @map("criado_em")
+  atualizadoEm      DateTime  @updatedAt @map("atualizado_em")
+
+  account      Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  conectadoPor User?           @relation(fields: [conectadoPorId], references: [id], onDelete: SetNull)
+  profiles     SocialProfile[]
+
+  @@index([fbUserId])
+  @@map("meta_connections")
+}
+
+// Pagina do Facebook ou Instagram profissional disponivel pra publicar.
+// Instagram usa o page token da Pagina a que esta ligado (a Graph API de
+// publicacao do IG autentica com o token da Pagina). clienteId vincula o
+// perfil a um cliente da agencia (pre-seleciona no composer). ativo=false
+// quando sumiu da Meta num re-sync (perdeu acesso) - a linha fica pra nao
+// quebrar o historico de ScheduledPostTarget.
+model SocialProfile {
+  id           String           @id @default(uuid())
+  accountId    String           @map("account_id")
+  connectionId String?          @map("connection_id")
+  plataforma   SocialPlataforma
+  externalId   String           @map("external_id")
+  // Para instagram: id da Pagina dona (contexto, nao usado na publicacao).
+  pageId       String?          @map("page_id")
+  nome         String
+  username     String?
+  fotoUrl      String?          @map("foto_url")
+  pageTokenEnc String?          @map("page_token_enc")
+  clienteId    String?          @map("cliente_id")
+  ativo        Boolean          @default(true)
+  criadoEm     DateTime         @default(now()) @map("criado_em")
+  atualizadoEm DateTime         @updatedAt @map("atualizado_em")
+
+  account    Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  connection MetaConnection?       @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+  cliente    Client?               @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  targets    ScheduledPostTarget[]
+
+  @@unique([accountId, plataforma, externalId])
+  @@index([clienteId])
+  @@map("social_profiles")
+}
+
+// Publicacao agendada de um Video aprovado. O horario e o mesmo para todos
+// os alvos; o status de cada rede fica em ScheduledPostTarget e `status`
+// aqui e so o agregado (ver SocialPostsService.recomputeStatus).
+model ScheduledPost {
+  id           String           @id @default(uuid())
+  accountId    String           @map("account_id")
+  videoId      String           @map("video_id")
+  clienteId    String?          @map("cliente_id")
+  criadoPorId  String?          @map("criado_por_id")
+  legenda      String           @default("")
+  agendadoPara DateTime         @map("agendado_para")
+  status       SocialPostStatus @default(agendado)
+  criadoEm     DateTime         @default(now()) @map("criado_em")
+  atualizadoEm DateTime         @updatedAt @map("atualizado_em")
+
+  account   Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  video     Video                 @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  cliente   Client?               @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  criadoPor User?                 @relation(fields: [criadoPorId], references: [id], onDelete: SetNull)
+  targets   ScheduledPostTarget[]
+
+  @@index([accountId, agendadoPara])
+  @@index([videoId])
+  @@index([clienteId])
+  @@map("scheduled_posts")
+}
+
+// Um destino (perfil + formato) de um ScheduledPost. E a unidade de
+// trabalho da fila SOCIAL_PUBLISH_QUEUE (jobId = id deste registro).
+model ScheduledPostTarget {
+  id              String           @id @default(uuid())
+  postId          String           @map("post_id")
+  profileId       String           @map("profile_id")
+  formato         SocialFormato
+  status          SocialPostStatus @default(agendado)
+  externalMediaId String?          @map("external_media_id")
+  permalink       String?
+  erro            String?
+  tentativas      Int              @default(0)
+  publicadoEm     DateTime?        @map("publicado_em")
+  criadoEm        DateTime         @default(now()) @map("criado_em")
+  atualizadoEm    DateTime         @updatedAt @map("atualizado_em")
+
+  post    ScheduledPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  profile SocialProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, profileId, formato])
+  @@index([status])
+  @@map("scheduled_post_targets")
 }
