@@ -412,7 +412,7 @@ export class AuthService {
       const account = await tx.account.create({
         data: {
           nomeAgencia: params.nomeAgencia ?? params.nome,
-          // Promo de lançamento: cadastro em novembro/2026 já nasce no
+          // Promo de lançamento: cadastro de 10/11 a 31/12/2026 já nasce no
           // plano Agência (ver plans/launch-promo.config.ts).
           plan: initialPlanFor(),
           ratingQuestions: {
