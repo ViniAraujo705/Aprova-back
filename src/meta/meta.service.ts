@@ -299,11 +299,22 @@ export class MetaService {
         },
         data: { status: SocialPostStatus.cancelado },
       }),
+      // Insights em cache sao dados lidos com o token revogado: saem junto
+      // (exigencia do callback de exclusao de dados da Meta).
+      this.prisma.socialMediaInsight.deleteMany({
+        where: { profile: { connectionId: { in: ids } } },
+      }),
       // Perfis ficam (historico das publicacoes aponta pra eles), mas sem
       // token nem foto.
       this.prisma.socialProfile.updateMany({
         where: { connectionId: { in: ids } },
-        data: { ativo: false, pageTokenEnc: null, fotoUrl: null },
+        data: {
+          ativo: false,
+          pageTokenEnc: null,
+          fotoUrl: null,
+          seguidores: null,
+          insightsErro: null,
+        },
       }),
       this.prisma.metaConnection.deleteMany({ where: { id: { in: ids } } }),
     ]);

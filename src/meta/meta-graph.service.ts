@@ -9,6 +9,8 @@ import { createHmac, timingSafeEqual } from 'crypto';
  * profissional ligado a cada Pagina (instagram_basic +
  * instagram_content_publish). business_management e necessario quando as
  * Paginas pertencem a um Business Manager (caso comum em agencia).
+ * instagram_manage_insights + read_insights liberam as metricas das
+ * publicacoes e dos perfis (src/social-insights).
  *
  * Cada uma precisa passar pelo App Review da Meta antes de funcionar para
  * usuarios sem papel no app.
@@ -20,6 +22,8 @@ export const META_SCOPES = [
   'instagram_basic',
   'instagram_content_publish',
   'business_management',
+  'instagram_manage_insights',
+  'read_insights',
 ];
 
 const DEFAULT_GRAPH_VERSION = 'v23.0';

@@ -1346,26 +1346,32 @@ model MetaConnection {
 // quando sumiu da Meta num re-sync (perdeu acesso) - a linha fica pra nao
 // quebrar o historico de ScheduledPostTarget.
 model SocialProfile {
-  id           String           @id @default(uuid())
-  accountId    String           @map("account_id")
-  connectionId String?          @map("connection_id")
-  plataforma   SocialPlataforma
-  externalId   String           @map("external_id")
+  id             String           @id @default(uuid())
+  accountId      String           @map("account_id")
+  connectionId   String?          @map("connection_id")
+  plataforma     SocialPlataforma
+  externalId     String           @map("external_id")
   // Para instagram: id da Pagina dona (contexto, nao usado na publicacao).
-  pageId       String?          @map("page_id")
-  nome         String
-  username     String?
-  fotoUrl      String?          @map("foto_url")
-  pageTokenEnc String?          @map("page_token_enc")
-  clienteId    String?          @map("cliente_id")
-  ativo        Boolean          @default(true)
-  criadoEm     DateTime         @default(now()) @map("criado_em")
-  atualizadoEm DateTime         @updatedAt @map("atualizado_em")
+  pageId         String?          @map("page_id")
+  nome           String
+  username       String?
+  fotoUrl        String?          @map("foto_url")
+  pageTokenEnc   String?          @map("page_token_enc")
+  clienteId      String?          @map("cliente_id")
+  ativo          Boolean          @default(true)
+  // Insights (src/social-insights): seguidores na ultima sincronizacao,
+  // quando ela rodou e o erro dela (ex.: permissao de insights faltando).
+  seguidores     Int?
+  insightsSyncEm DateTime?        @map("insights_sync_em")
+  insightsErro   String?          @map("insights_erro")
+  criadoEm       DateTime         @default(now()) @map("criado_em")
+  atualizadoEm   DateTime         @updatedAt @map("atualizado_em")
 
   account    Account               @relation(fields: [accountId], references: [id], onDelete: Cascade)
   connection MetaConnection?       @relation(fields: [connectionId], references: [id], onDelete: SetNull)
   cliente    Client?               @relation(fields: [clienteId], references: [id], onDelete: SetNull)
   targets    ScheduledPostTarget[]
+  midias     SocialMediaInsight[]
 
   @@unique([accountId, plataforma, externalId])
   @@index([clienteId])
@@ -1421,4 +1427,32 @@ model ScheduledPostTarget {
   @@unique([postId, profileId, formato])
   @@index([status])
   @@map("scheduled_post_targets")
+}
+
+// Cache dos insights de cada publicacao de um perfil (a conta toda, nao so
+// o que saiu pelo Check). Atualizado pelo cron diario e pelo botao
+// "Atualizar" (SocialInsightsService.syncProfile). `metricas` guarda o que a
+// Meta devolveu ({ views, reach, likes, ... }) - as metricas mudam de nome
+// entre versoes da Graph API, entao ficam em JSON.
+model SocialMediaInsight {
+  id           String   @id @default(uuid())
+  profileId    String   @map("profile_id")
+  externalId   String   @map("external_id")
+  // IG: REELS | FEED | STORY (media_product_type); FB: post.
+  tipo         String
+  // IG: VIDEO | IMAGE | CAROUSEL_ALBUM; FB: video | photo | status | link...
+  midiaTipo    String?  @map("midia_tipo")
+  legenda      String?
+  thumbUrl     String?  @map("thumb_url")
+  permalink    String?
+  publicadoEm  DateTime @map("publicado_em")
+  metricas     Json     @default("{}")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+  criadoEm     DateTime @default(now()) @map("criado_em")
+
+  profile SocialProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, externalId])
+  @@index([profileId, publicadoEm])
+  @@map("social_media_insights")
 }

@@ -40,6 +40,7 @@ import { ClientFieldsModule } from './client-fields/client-fields.module';
 import { CheckDayNotesModule } from './checkday/checkday-notes.module';
 import { MetaModule } from './meta/meta.module';
 import { SocialPostsModule } from './social-posts/social-posts.module';
+import { SocialInsightsModule } from './social-insights/social-insights.module';
 import { bullmqConnectionFactory } from './queue/bullmq-connection';
 import { RedisThrottlerStorage } from './common/redis-throttler.storage';
 import { validateFrontendUrl } from './common/frontend-url.util';
@@ -114,6 +115,7 @@ import { validateFrontendUrl } from './common/frontend-url.util';
     CheckDayNotesModule,
     MetaModule,
     SocialPostsModule,
+    SocialInsightsModule,
   ],
   providers: [
     {
