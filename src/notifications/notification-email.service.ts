@@ -13,6 +13,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const IMEDIATOS: NotificationType[] = [
   NotificationType.aprovacao_cliente,
   NotificationType.prazo_vencido,
+  // Publicacao agendada que falhou: a equipe precisa agir (o post nao saiu).
+  NotificationType.publicacao_erro,
 ];
 
 // Aviso imediato que ficou mais velho que isso (ex.: app fora do ar) cai
@@ -184,6 +186,9 @@ export class NotificationEmailService {
     if (n.type === NotificationType.aprovacao_cliente) {
       return `Aprovado: ${n.video?.nomeArquivo ?? 'vídeo'}`;
     }
+    if (n.type === NotificationType.publicacao_erro) {
+      return `Publicação não saiu: ${n.video?.nomeArquivo ?? 'vídeo'}`;
+    }
     return `Prazo vencido: ${n.video?.nomeArquivo ?? n.demanda?.titulo ?? ''}`;
   }
 
@@ -247,6 +252,10 @@ export class NotificationEmailService {
         return `Gravação "${n.recordingEvent?.titulo ?? ''}" ${this.when(
           n.recordingEvent?.dataInicio ?? null,
         )}`;
+      case NotificationType.publicacao_ok:
+        return `${video} foi publicado nas redes de ${cliente}`;
+      case NotificationType.publicacao_erro:
+        return `A publicação agendada de ${video} falhou - veja o motivo e tente de novo`;
       default:
         return 'Nova notificação';
     }
